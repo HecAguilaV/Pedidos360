@@ -8,7 +8,7 @@ AWS ofrece **dos opciones oficiales** complementarias:
 
 | Herramienta | Tipo | Cuándo usarla |
 | :--- | :--- | :--- |
-| **AWS CloudFormation** *(este directorio)* | Declarativa en **YAML / JSON** (motor base nativo de AWS). | Estándar oficial directo de AWS, sin dependencias locales, estado gestionado por AWS (sin archivo `terraform.tfstate`) y soporte nativo de rollback automático. Ideal para stacks de < 50 recursos o entregas académicas/empresariales puramente AWS. |
+| **AWS CloudFormation** *(este directorio)* | Declarativa en **YAML / JSON** (motor base nativo de AWS). | Estándar nativo de AWS sin dependencias locales, estado gestionado por el servicio (sin archivo `terraform.tfstate`) y soporte de rollback automático. Adecuado para stacks puramente AWS. |
 | **AWS CDK (Cloud Development Kit)** | Imperativa en **TypeScript / Python / Java**, que **compila a CloudFormation**. | Cuando tienes equipos grandes, lógica condicional compleja o constructos reutilizables (L2/L3) en el mismo lenguaje de tu aplicación. |
 | **Terraform** (`../terraform`) | Declarativa **multi-cloud** (HCL de HashiCorp). | Cuando necesitas gestionar varios proveedores en un mismo código (por ejemplo **AWS + Microsoft Azure Entra ID** en el mismo proyecto). |
 

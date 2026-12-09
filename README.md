@@ -125,7 +125,7 @@ Pedidos360/
 ├── PostmanCollection/
 │   └── Pedidos360_Postman_Collection.json             # Suite de pruebas API parametrizada (sin IPs/tokens)
 └── docs/
-    └── Guia_Entender_Pedidos360_Sin_Tecnicismos.md    # Explicación conceptual de flujos y arquitectura
+    └── ARQUITECTURA_Y_FLUJOS.md                       # Recorrido técnico de flujos end-to-end y diagnóstico
 ```
 
 ---
@@ -137,7 +137,7 @@ Pedidos360/
 - **Guía Terraform:** [`terraform/README.md`](./terraform/README.md)
 - **Guía AWS CloudFormation:** [`cloudformation/README.md`](./cloudformation/README.md)
 - **Colección Postman:** [`PostmanCollection/Pedidos360_Postman_Collection.json`](./PostmanCollection/Pedidos360_Postman_Collection.json)
-- **Guía conceptual:** [`docs/Guia_Entender_Pedidos360_Sin_Tecnicismos.md`](./docs/Guia_Entender_Pedidos360_Sin_Tecnicismos.md)
+- **Recorrido de flujos y diagnóstico:** [`docs/ARQUITECTURA_Y_FLUJOS.md`](./docs/ARQUITECTURA_Y_FLUJOS.md)
 
 ---
 

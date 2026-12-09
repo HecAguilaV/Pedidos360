@@ -126,7 +126,7 @@ terraform apply
 ## 6. Consideraciones en AWS Builder Labs vs. Learner Lab
 
 - **Roles IAM existentes:** en laboratorios académicos suele estar bloqueado `iam:CreateRole`. Este módulo reutiliza `var.iam_instance_profile_name` (`LabInstanceProfile`) y `var.lambda_role_name` (`LabRole`) vía `data` sources.
-- **Instancia reducida:** si un taller bloquea `t3.large`, cambia `instance_type = "t3.medium"` en `terraform.tfvars`; el `Swap` de 4 GB en `user_data` ayuda a absorber picos de arranque de los contenedores.
+- **Instancia reducida:** si la cuenta de AWS Academy restringe `t3.large`, se puede ajustar `instance_type = "t3.medium"` en `terraform.tfvars`; el `Swap` de 4 GB configurado en `user_data` absorbe los picos de arranque de los contenedores.
 - **No aplicar sobre un entorno ya aprovisionado manualmente:** si ya existen las tablas `Pedidos360_*` o recursos creados fuera de Terraform sin `terraform import`, `apply` fallará por colisión de nombres. Úsalo siempre sobre una cuenta o laboratorio limpio.
 
 ---
