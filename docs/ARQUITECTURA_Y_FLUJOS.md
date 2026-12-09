@@ -117,7 +117,22 @@ Se reserva exclusivamente para **streaming de eventos y analítica en tiempo rea
 
 ---
 
-## 8. Diagnóstico Operativo Rápido
+## 8. Autenticación Federada Multi-Cloud (Microsoft Entra ID + AWS Cognito)
+
+La seguridad se diseñó con separación estricta entre identidades corporativas y clientes finales, integrando dos proveedores de identidad (IDaaS) en nubes distintas (**Microsoft Azure** y **AWS**):
+
+| Perfil | Proveedor IDaaS | Flujo en Frontend | Roles / Alcance |
+| :--- | :--- | :--- | :--- |
+| **Staff operativo** | **Microsoft Entra ID** (Azure) | OAuth 2.0 / OIDC con **PKCE** (`@azure/msal-angular`) | `Administrador` (catálogo, Consola TI, Kafka/RabbitMQ, cupones) y `Despachador` (gestión de envíos y estados logísticos). |
+| **Clientes** | **AWS Cognito** (User Pool) | OAuth 2.0 / OIDC con **PKCE** + registro y `ForgotPassword` | `Usuario` (navegación, carrito, checkout Webpay Plus, historial de órdenes y seguimiento). |
+
+### Validación en dos capas (*Defense in Depth*)
+1. **Borde AWS (`pedidos360-jwt-authorizer`, Lambda Java 21):** antes de alcanzar la instancia EC2, inspecciona el *issuer* (`iss`) del token `Bearer`, obtiene las llaves públicas (**JWKS**) de Microsoft Entra ID o de AWS Cognito según corresponda y verifica la firma criptográfica **RS256**, la audiencia y la expiración.
+2. **Microservicios (Spring Security `oauth2-resource-server`):** cada servicio valida nuevamente los *claims* del JWT para aplicar control de acceso por rol y aislamiento de datos por propietario (por ejemplo, impidiendo que un cliente consulte órdenes o carritos de otro usuario).
+
+---
+
+## 9. Diagnóstico Operativo Rápido
 
 | Síntoma observado | Causa probable | Acción recomendada |
 | :--- | :--- | :--- |
