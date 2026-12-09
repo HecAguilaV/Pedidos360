@@ -1,0 +1,1713 @@
+{
+  "info": {
+    "_postman_id": "a8f3b9c1-4d2e-4b6a-9f1e-8e5c2b3d4f5a",
+    "name": "Pedidos360 - Multi-Cloud Microservices API (v3.5.3)",
+    "description": "Colección de pruebas API para Pedidos360 (Backend v3.2.2 / Frontend v3.5.3).\n\nCubre los 8 microservicios Spring Boot 3.4.3 (Java 21), AWS API Gateway Backend (84 rutas explícitas sin {proxy+}) + Lambda Dual Authorizer (Entra ID & Cognito), RabbitMQ HA (2 nodos + DLQ), Apache Kafka HA (3 brokers RF=3, 3 tópicos analíticos + DLT), Amazon DynamoDB, Transbank Webpay Plus, Antifraude (>3 intentos/60s -> 429) y Cupones v1.\n\nConfigura las variables de colección baseUrl, frontendGatewayUrl y apiGatewayUrl con los outputs de tu despliegue.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://<EC2_PUBLIC_IP>",
+      "type": "string",
+      "description": "Host público EC2 con Elastic IP (acceso directo a cada puerto :8081-:8088 sin proxy Nginx en :80)"
+    },
+    {
+      "key": "frontendGatewayUrl",
+      "value": "https://<FRONTEND_API_ID>.execute-api.us-east-1.amazonaws.com",
+      "type": "string",
+      "description": "AWS Frontend API Gateway (pedidos360-frontend-api) hacia SPA Nginx :80"
+    },
+    {
+      "key": "apiGatewayUrl",
+      "value": "https://<BACKEND_API_ID>.execute-api.us-east-1.amazonaws.com",
+      "type": "string",
+      "description": "AWS Backend API Gateway (pedidos360-backend-api) directo a microservicios :8081-:8088"
+    },
+    {
+      "key": "token",
+      "value": "",
+      "type": "string",
+      "description": "Token JWT de Cognito (Cliente) o Microsoft Entra ID (Colaborador)"
+    },
+    {
+      "key": "clienteEmail",
+      "value": "he.aguila@duocuc.cl",
+      "type": "string",
+      "description": "Correo del cliente para pruebas de notificación de facturación"
+    },
+    {
+      "key": "tokenWs",
+      "value": "",
+      "type": "string",
+      "description": "Token de retorno Transbank Webpay Plus (token_ws)"
+    }
+  ],
+  "item": [
+    {
+      "name": "01 - Catálogo de Productos (:8082)",
+      "description": "Operaciones CRUD sobre el catálogo de hardware empresarial.",
+      "item": [
+        {
+          "name": "Listar Todos los Productos",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}:8082/api/v1/productos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "productos"
+              ],
+              "port": "8082"
+            },
+            "description": "Obtiene la lista completa de servidores, networking, storage y aceleradores IA."
+          }
+        },
+        {
+          "name": "Obtener Producto por ID",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}:8082/api/v1/productos/1",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "productos",
+                "1"
+              ],
+              "port": "8082"
+            },
+            "description": "Retorna el detalle técnico y existencias de un producto específico."
+          }
+        },
+        {
+          "name": "Registrar Vista de Producto (Emite Kafka view)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}:8082/api/v1/productos/1/vista?userId={{clienteEmail}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "productos",
+                "1",
+                "vista"
+              ],
+              "query": [
+                {
+                  "key": "userId",
+                  "value": "{{clienteEmail}}"
+                }
+              ],
+              "port": "8082"
+            },
+            "description": "Publica evento clickstream view en Kafka interacciones-user y DynamoDB."
+          }
+        },
+        {
+          "name": "Crear Producto Enterprise (Admin)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"codigo\": \"SRV-EPYC-9654\",\n  \"nombre\": \"Servidor Enterprise Dual AMD EPYC 9654\",\n  \"descripcion\": \"2x 96 Núcleos, 1.5 TB DDR5 ECC, 8x NVMe U.2 Enterprise\",\n  \"precio\": 18990.00,\n  \"stock\": 12,\n  \"categoria\": \"Servidores\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}:8082/api/v1/productos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "productos"
+              ],
+              "port": "8082"
+            },
+            "description": "Registra un nuevo item en PostgreSQL."
+          }
+        },
+        {
+          "name": "Eliminar Producto",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}:8082/api/v1/productos/999",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "productos",
+                "999"
+              ],
+              "port": "8082"
+            },
+            "description": "Elimina un producto por ID."
+          }
+        },
+        {
+          "name": "Editar Producto Completo (Admin)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"codigo\": \"SRV-EPYC-9654\",\n  \"nombre\": \"Servidor Enterprise Dual AMD EPYC 9654 (Actualizado)\",\n  \"descripcion\": \"2x 96 Núcleos, 1.5 TB DDR5 ECC, 8x NVMe U.2 Enterprise\",\n  \"precio\": 1850000,\n  \"stock\": 15,\n  \"categoria\": \"Servidores\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}:8082/api/v1/productos/1",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "productos",
+                "1"
+              ],
+              "port": "8082"
+            },
+            "description": "Actualiza todos los campos de un producto existente (solo Administrador)."
+          }
+        },
+        {
+          "name": "Ajustar Stock Producto +/- o Directo (Admin)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"delta\": 5\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}:8082/api/v1/productos/1/stock",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "productos",
+                "1",
+                "stock"
+              ],
+              "port": "8082"
+            },
+            "description": "Incrementa o decrementa existencias con {\"delta\": N} (o fija absoluto con {\"stock\": N}) para Administrador."
+          }
+        }
+      ]
+    },
+    {
+      "name": "02 - Carrito de Compras (:8083)",
+      "description": "Gestión del estado persistente del carrito por usuario.",
+      "item": [
+        {
+          "name": "Obtener Carrito del Usuario",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{clienteEmail}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}:8083/api/v1/carrito",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "carrito"
+              ],
+              "port": "8083"
+            },
+            "description": "Retorna el resumen de items, subtotal e impuestos calculados."
+          }
+        },
+        {
+          "name": "Agregar Item al Carrito",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-User-Id",
+                "value": "{{clienteEmail}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productCode\": \"SRV-DL380-G11\",\n  \"productName\": \"HPE ProLiant DL380 Gen11\",\n  \"unitPrice\": 8450.00,\n  \"quantity\": 2\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}:8083/api/v1/carrito/items",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "carrito",
+                "items"
+              ],
+              "port": "8083"
+            },
+            "description": "Agrega unidades de un producto al carrito."
+          }
+        },
+        {
+          "name": "Actualizar Cantidad de Item",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-User-Id",
+                "value": "{{clienteEmail}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"quantity\": 5\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}:8083/api/v1/carrito/items/1",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "carrito",
+                "items",
+                "1"
+              ],
+              "port": "8083"
+            },
+            "description": "Modifica la cantidad de un producto dentro del carrito."
+          }
+        },
+        {
+          "name": "Eliminar Item del Carrito",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{clienteEmail}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}:8083/api/v1/carrito/items/1",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "carrito",
+                "items",
+                "1"
+              ],
+              "port": "8083"
+            },
+            "description": "Remueve un item específico del carrito."
+          }
+        },
+        {
+          "name": "Vaciar Carrito",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "{{clienteEmail}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}:8083/api/v1/carrito",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "carrito"
+              ],
+              "port": "8083"
+            },
+            "description": "Limpia todos los items del carrito tras una compra."
+          }
+        },
+        {
+          "name": "Introspección de Identidad (Auth Me)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}:8083/api/v1/auth/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "me"
+              ],
+              "port": "8083"
+            },
+            "description": "Extrae los claims, roles y scopes del token JWT portador."
+          }
+        }
+      ]
+    },
+    {
+      "name": "03 - Pedidos y Coreografía RabbitMQ (:8081)",
+      "description": "Punto de entrada de órdenes de compra. Publica el evento 'orden.creada' en 'orders.exchange'.",
+      "item": [
+        {
+          "name": "Listar Todas las Órdenes",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}:8081/api/v1/pedidos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "pedidos"
+              ],
+              "port": "8081"
+            },
+            "description": "Lista el historial completo de pedidos emitidos."
+          }
+        },
+        {
+          "name": "Obtener Pedido por ID",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}:8081/api/v1/pedidos/1",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "pedidos",
+                "1"
+              ],
+              "port": "8081"
+            },
+            "description": "Consulta el estado y los items de una orden específica."
+          }
+        },
+        {
+          "name": "Crear Pedido (Dispara Coreografía RabbitMQ)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"clienteEmail\": \"{{clienteEmail}}\",\n  \"clienteNombre\": \"Héctor Águila\",\n  \"direccionDespacho\": \"Av. Providencia 1234, Oficina 601, Santiago\",\n  \"items\": [\n    {\n      \"productoId\": 1,\n      \"codigo\": \"SRV-DL380-G11\",\n      \"nombre\": \"HPE ProLiant DL380 Gen11\",\n      \"precio\": 8450.00,\n      \"cantidad\": 1\n    }\n  ],\n  \"total\": 8450.00\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}:8081/api/v1/pedidos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "pedidos"
+              ],
+              "port": "8081"
+            },
+            "description": "Guarda el pedido en PostgreSQL y publica el evento 'orden.creada' a RabbitMQ 'orders.exchange'. Desencadena:\n1. Descuento de stock en productos-service\n2. Emisión de boleta HTML a Gmail en notifications-service\n3. Creación de tracking en envios-service\n4. Liquidación en pagos-service\n5. Vaciado de carrito"
+          }
+        }
+      ]
+    },
+    {
+      "name": "04 - Notificaciones y Gmail SMTP (:8084)",
+      "description": "Servicio de mensajería transaccional HTML por correo electrónico.",
+      "item": [
+        {
+          "name": "Estado del Servicio de Notificaciones",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}:8084/api/v1/notificaciones/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "notificaciones",
+                "status"
+              ],
+              "port": "8084"
+            },
+            "description": "Verifica que el servicio esté OPERATIVO y conectado a la cola 'order-notifications' en RabbitMQ."
+          }
+        },
+        {
+          "name": "Disparo Directo de Boleta HTML (JSON)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"destinatario\": \"{{clienteEmail}}\",\n  \"cliente\": \"Héctor Águila\",\n  \"orderId\": 9901,\n  \"total\": 10055.50,\n  \"asunto\": \"Certificación Pedidos360 - Comprobante de Compra #9901\",\n  \"items\": [\n    {\n      \"codigoProducto\": \"SRV-DL380-G11\",\n      \"nombreProducto\": \"HPE ProLiant DL380 Gen11\",\n      \"cantidad\": 1,\n      \"precioUnitario\": 8450.00\n    }\n  ]\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}:8084/api/v1/notificaciones/enviar",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "notificaciones",
+                "enviar"
+              ],
+              "port": "8084"
+            },
+            "description": "Envía directamente la boleta corporativa HTML con desglose financiero vía Gmail SMTP."
+          }
+        },
+        {
+          "name": "Envío de Correo Personalizado (Form Params)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}:8084/api/email/enviar?to={{clienteEmail}}&subject=Prueba Postman Pedidos360&body=Hola! Este es un correo de prueba enviado desde Postman hacia el microservicio notifications-service.",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "email",
+                "enviar"
+              ],
+              "query": [
+                {
+                  "key": "to",
+                  "value": "{{clienteEmail}}"
+                },
+                {
+                  "key": "subject",
+                  "value": "Prueba Postman Pedidos360"
+                },
+                {
+                  "key": "body",
+                  "value": "Hola! Este es un correo de prueba enviado desde Postman hacia el microservicio notifications-service."
+                }
+              ],
+              "port": "8084"
+            },
+            "description": "Endpoint REST directo para certificar el envío SMTP con parámetros de consulta."
+          }
+        }
+      ]
+    },
+    {
+      "name": "05 - Envíos y Tracking Logístico (:8085)",
+      "description": "Gestión de despachos, guías de transporte y estados de entrega.",
+      "item": [
+        {
+          "name": "Listar Todos los Despachos",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}:8085/api/v1/envios",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "envios"
+              ],
+              "port": "8085"
+            },
+            "description": "Lista los envíos en tránsito, preparados y entregados."
+          }
+        },
+        {
+          "name": "Rastrear Despacho por Guía (Público)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}:8085/api/v1/envios/tracking/TRACK-2026-00101",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "envios",
+                "tracking",
+                "TRACK-2026-00101"
+              ],
+              "port": "8085"
+            },
+            "description": "Permite al cliente final rastrear su pedido mediante el número de tracking."
+          }
+        },
+        {
+          "name": "Buscar Despacho por Order ID",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}:8085/api/v1/envios/orden/1",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "envios",
+                "orden",
+                "1"
+              ],
+              "port": "8085"
+            },
+            "description": "Encuentra la guía asociada a una orden."
+          }
+        },
+        {
+          "name": "Actualizar Estado Logístico (Despachador / Admin)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"estado\": \"EN_TRANSITO\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}:8085/api/v1/envios/1/estado",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "envios",
+                "1",
+                "estado"
+              ],
+              "port": "8085"
+            },
+            "description": "Permite al despachador avanzar el estado: PEDIDO_CONFIRMADO -> PREPARANDO_PAQUETE -> EN_TRANSITO -> ENTREGADO."
+          }
+        }
+      ]
+    },
+    {
+      "name": "06 - Pagos y Liquidaciones (:8086)",
+      "description": "Liquidación financiera y auditoría de cobros.",
+      "item": [
+        {
+          "name": "Listar Pagos Procesados",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}:8086/api/v1/pagos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "pagos"
+              ],
+              "port": "8086"
+            },
+            "description": "Historial de liquidaciones bancarias registradas."
+          }
+        },
+        {
+          "name": "Consultar Pago por Order ID",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}:8086/api/v1/pagos/orden/1",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "pagos",
+                "orden",
+                "1"
+              ],
+              "port": "8086"
+            },
+            "description": "Valida el comprobante y código de autorización de un pedido."
+          }
+        },
+        {
+          "name": "Procesar Pago Directo",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"orderId\": 9902,\n  \"monto\": 1499.99,\n  \"metodoPago\": \"TRANSFERENCIA_BANCARIA\",\n  \"clienteEmail\": \"{{clienteEmail}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}:8086/api/v1/pagos/procesar",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "pagos",
+                "procesar"
+              ],
+              "port": "8086"
+            },
+            "description": "Liquida directamente un pago y emite el evento correspondiente."
+          }
+        }
+      ]
+    },
+    {
+      "name": "07 - AWS API Gateway (Invocación Cloud)",
+      "description": "Peticiones a través del API Gateway HTTP API administrado en AWS.",
+      "item": [
+        {
+          "name": "Pedidos SIN Token vía API Gateway (Debe responder 401)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{apiGatewayUrl}}/api/v1/pedidos",
+              "host": [
+                "{{apiGatewayUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "pedidos"
+              ]
+            },
+            "description": "Demostración rúbrica EP6: AWS API Gateway + Lambda Dual Authorizer rechaza con 401 si falta Authorization Bearer."
+          }
+        },
+        {
+          "name": "Pedidos con Token Inválido vía API Gateway (Debe responder 401)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer token-falso-invalido"
+              }
+            ],
+            "url": {
+              "raw": "{{apiGatewayUrl}}/api/v1/pedidos",
+              "host": [
+                "{{apiGatewayUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "pedidos"
+              ]
+            },
+            "description": "Demostración rúbrica EP6: el Lambda Authorizer valida firma RS256/iss/aud y rechaza tokens inválidos con 401."
+          }
+        },
+        {
+          "name": "Catálogo vía AWS API Gateway",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{apiGatewayUrl}}/api/v1/productos",
+              "host": [
+                "{{apiGatewayUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "productos"
+              ]
+            },
+            "description": "Llama al catálogo a través de la URL oficial de invocación de AWS API Gateway."
+          }
+        },
+        {
+          "name": "Pedidos vía AWS API Gateway",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{apiGatewayUrl}}/api/v1/pedidos",
+              "host": [
+                "{{apiGatewayUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "pedidos"
+              ]
+            },
+            "description": "Consulta las órdenes a través del API Gateway en AWS."
+          }
+        }
+      ]
+    },
+    {
+      "name": "08 - Webpay Plus & Antifraude Kafka (:8086)",
+      "description": "Transbank Webpay Plus Integración (597055555532) y control antifraude >3 intentos en 10s.",
+      "item": [
+        {
+          "name": "Iniciar Pago Webpay Plus",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"orderId\": 1001,\n  \"clientId\": \"{{clienteEmail}}\",\n  \"amount\": 49990,\n  \"returnUrl\": \"{{apiGatewayUrl}}/pedidos\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}:8086/api/v1/pagos/webpay/iniciar",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "pagos",
+                "webpay",
+                "iniciar"
+              ],
+              "port": "8086"
+            }
+          }
+        },
+        {
+          "name": "Confirmar Transacción Webpay (Commit)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}:8086/api/v1/pagos/webpay/commit?token_ws={{tokenWs}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "pagos",
+                "webpay",
+                "commit"
+              ],
+              "query": [
+                {
+                  "key": "token_ws",
+                  "value": "{{tokenWs}}"
+                }
+              ],
+              "port": "8086"
+            }
+          }
+        },
+        {
+          "name": "Validar Regla Antifraude (>3 en 60s por usuario -> 429)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"clientId\": \"{{clienteEmail}}\",\n  \"orderId\": 1002,\n  \"amount\": 29990\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}:8086/api/v1/pagos/antifraude/validar",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "pagos",
+                "antifraude",
+                "validar"
+              ],
+              "port": "8086"
+            }
+          }
+        },
+        {
+          "name": "Listar Alertas Antifraude (Admin)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}:8086/api/v1/pagos/antifraude/alertas",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "pagos",
+                "antifraude",
+                "alertas"
+              ],
+              "port": "8086"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "09 - Analytics, Recomendaciones & Kafka Admin (:8087)",
+      "description": "Clickstream DynamoDB Top-5, Load Test, AdminClient CRUD y DLT Reprocess.",
+      "item": [
+        {
+          "name": "Recomendaciones Top-3 por Usuario (Sin Cupones)",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}:8087/api/v1/analytics/recomendaciones?userId={{clienteEmail}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "analytics",
+                "recomendaciones"
+              ],
+              "query": [
+                {
+                  "key": "userId",
+                  "value": "{{clienteEmail}}"
+                }
+              ],
+              "port": "8087"
+            }
+          }
+        },
+        {
+          "name": "Métricas en Vivo (Snapshot)",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}:8087/api/v1/analytics/metrics",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "analytics",
+                "metrics"
+              ],
+              "port": "8087"
+            }
+          }
+        },
+        {
+          "name": "Publicar Interacción Clickstream (POST)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"clientId\": \"{{clienteEmail}}\",\n  \"itemId\": \"1\",\n  \"itemName\": \"Servidor Enterprise\",\n  \"category\": \"Servidores\",\n  \"action\": \"view\",\n  \"weight\": 1.0\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}:8087/api/v1/analytics/interacciones",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "analytics",
+                "interacciones"
+              ],
+              "port": "8087"
+            },
+            "description": "Publica un evento manual al tópico Kafka interacciones-user."
+          }
+        },
+        {
+          "name": "Prueba de Carga Kafka (100 eventos)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}:8087/api/v1/analytics/load-test?count=100",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "analytics",
+                "load-test"
+              ],
+              "query": [
+                {
+                  "key": "count",
+                  "value": "100"
+                }
+              ],
+              "port": "8087"
+            }
+          }
+        },
+        {
+          "name": "Kafka Admin - Listar Tópicos",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}:8087/api/v1/kafka/admin/topics",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "kafka",
+                "admin",
+                "topics"
+              ],
+              "port": "8087"
+            }
+          }
+        },
+        {
+          "name": "Kafka Admin - Consumer Groups & Lag por Partición",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}:8087/api/v1/kafka/admin/consumer-groups",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "kafka",
+                "admin",
+                "consumer-groups"
+              ],
+              "port": "8087"
+            }
+          }
+        },
+        {
+          "name": "Kafka Admin - Inspeccionar DLT",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}:8087/api/v1/kafka/admin/dlt/interacciones-user.DLT",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "kafka",
+                "admin",
+                "dlt",
+                "interacciones-user.DLT"
+              ],
+              "port": "8087"
+            }
+          }
+        },
+        {
+          "name": "Kafka Admin - Crear Tópico Demo (3p, RF=3)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"demo-ep6\",\n  \"partitions\": 3,\n  \"replicationFactor\": 3,\n  \"retentionMs\": 900000\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}:8087/api/v1/kafka/admin/topics",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "kafka",
+                "admin",
+                "topics"
+              ],
+              "port": "8087"
+            },
+            "description": "Crea un tópico con 3 particiones y 3 réplicas vía AdminClient."
+          }
+        },
+        {
+          "name": "Kafka Admin - Actualizar Retención Tópico",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"retentionMs\": 1800000,\n  \"cleanupPolicy\": \"delete\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}:8087/api/v1/kafka/admin/topics/demo-ep6",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "kafka",
+                "admin",
+                "topics",
+                "demo-ep6"
+              ],
+              "port": "8087"
+            },
+            "description": "Modifica retention.ms y cleanup.policy del tópico."
+          }
+        },
+        {
+          "name": "Kafka Admin - Reprocesar DLT",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}:8087/api/v1/kafka/admin/dlt/interacciones-user.DLT/reprocess?limit=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "kafka",
+                "admin",
+                "dlt",
+                "interacciones-user.DLT",
+                "reprocess"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "20"
+                }
+              ],
+              "port": "8087"
+            },
+            "description": "Reenvía mensajes desde el tópico DLT hacia su tópico principal."
+          }
+        },
+        {
+          "name": "Kafka Admin - Eliminar Tópico Demo",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}:8087/api/v1/kafka/admin/topics/demo-ep6",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "kafka",
+                "admin",
+                "topics",
+                "demo-ep6"
+              ],
+              "port": "8087"
+            },
+            "description": "Elimina el tópico temporal demo-ep6."
+          }
+        }
+      ]
+    },
+    {
+      "name": "10 - RabbitMQ Admin CRUD (:8086)",
+      "description": "Creación y eliminación de colas, exchanges y bindings vía RabbitAdminService (Admin).",
+      "item": [
+        {
+          "name": "Listar Colas RabbitMQ",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}:8086/api/v1/pagos/ops/rabbitmq/queues",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "pagos",
+                "ops",
+                "rabbitmq",
+                "queues"
+              ],
+              "port": "8086"
+            }
+          }
+        },
+        {
+          "name": "Crear Cola RabbitMQ",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"cola-auditoria-demo\",\n  \"durable\": true\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}:8086/api/v1/pagos/ops/rabbitmq/queues",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "pagos",
+                "ops",
+                "rabbitmq",
+                "queues"
+              ],
+              "port": "8086"
+            }
+          }
+        },
+        {
+          "name": "Crear Exchange RabbitMQ",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"audit.demo.exchange\",\n  \"type\": \"topic\",\n  \"durable\": true\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}:8086/api/v1/pagos/ops/rabbitmq/exchanges",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "pagos",
+                "ops",
+                "rabbitmq",
+                "exchanges"
+              ],
+              "port": "8086"
+            }
+          }
+        },
+        {
+          "name": "Crear Binding RabbitMQ",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"queueName\": \"cola-auditoria-demo\",\n  \"exchangeName\": \"audit.demo.exchange\",\n  \"routingKey\": \"audit.#\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}:8086/api/v1/pagos/ops/rabbitmq/bindings",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "pagos",
+                "ops",
+                "rabbitmq",
+                "bindings"
+              ],
+              "port": "8086"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "11 - Cupones y Promociones v1 (Microservicio Libre + Kafka/DLQ)",
+      "item": [
+        {
+          "name": "Version API Cupones (v1 / 1.0.0)",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}:8088/api/v1/cupones/version",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "cupones",
+                "version"
+              ],
+              "port": "8088"
+            }
+          }
+        },
+        {
+          "name": "Listar Cupones Activos (Publico)",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}:8088/api/v1/cupones/activos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "cupones",
+                "activos"
+              ],
+              "port": "8088"
+            }
+          }
+        },
+        {
+          "name": "Validar Cupon DUOC10 (Emite Kafka)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"codigo\": \"DUOC10\",\n  \"montoCompra\": 50000,\n  \"clientId\": \"cliente@duoc.cl\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}:8088/api/v1/cupones/validar",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "cupones",
+                "validar"
+              ],
+              "port": "8088"
+            }
+          }
+        },
+        {
+          "name": "Consultar Cupon Sugerido por Retencion Kafka",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}:8088/api/v1/cupones/sugerido?clientId=cliente@duoc.cl",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "cupones",
+                "sugerido"
+              ],
+              "query": [
+                {
+                  "key": "clientId",
+                  "value": "cliente@duoc.cl"
+                }
+              ],
+              "port": "8088"
+            }
+          }
+        },
+        {
+          "name": "Crear Cupon Promocional (Admin)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"codigo\": \"CLOUD25\",\n  \"descripcion\": \"25% OFF Demo Evaluacion 3\",\n  \"tipoDescuento\": \"PORCENTAJE\",\n  \"valorDescuento\": 25,\n  \"montoMinimo\": 10000,\n  \"usosMaximos\": 100,\n  \"activo\": true\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}:8088/api/v1/cupones",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "cupones"
+              ],
+              "port": "8088"
+            }
+          }
+        },
+        {
+          "name": "Estado Listener RabbitMQ Cupones (Admin)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}:8088/api/v1/cupones/ops/listener/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "cupones",
+                "ops",
+                "listener",
+                "status"
+              ],
+              "port": "8088"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,37 @@
+# Copia este archivo a terraform.tfvars (ignorado por Git) y completa tus valores.
+
+aws_region  = "us-east-1"
+environment = "builder-lab"
+
+# Ajustar a t3.medium si el laboratorio restringe t3.large
+instance_type       = "t3.large"
+root_volume_size_gb = 30
+
+# Opcional: nombre del Key Pair (.pem) en EC2, o dejar null si usarás EC2 Instance Connect
+ec2_key_name    = null
+ssh_cidr_blocks = ["0.0.0.0/0"]
+
+# Roles preexistentes en AWS Academy / Builder Labs (ajustar si el lab usa otro nombre)
+iam_instance_profile_name = "LabInstanceProfile"
+lambda_role_name          = "LabRole"
+
+# Ruta al JAR compilado del authorizer (generado con mvn clean package -B)
+lambda_jar_path = "../pedidos360-backend/lambda-dual-authorizer/target/function.jar"
+
+# Repositorios a clonar dentro de la EC2
+backend_repo_url  = "https://github.com/HecAguilaV/pedidos360-backend.git"
+frontend_repo_url = "https://github.com/HecAguilaV/pedidos360-frontend.git"
+git_ref           = "main"
+
+# Microsoft Entra ID (Azure App Registration)
+entra_tenant_id = "00000000-0000-0000-0000-000000000000"
+entra_client_id = "00000000-0000-0000-0000-000000000000"
+
+# Gmail SMTP para notifications-service (opcional para pruebas de boleta)
+mail_username = ""
+mail_password = ""
+
+# RabbitMQ & PostgreSQL
+rabbitmq_user = "p360admin"
+rabbitmq_pass = ""
+db_password   = "postgres"

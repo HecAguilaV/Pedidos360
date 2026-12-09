@@ -1,0 +1,609 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  Pedidos360 Cloud Native I infrastructure stack on AWS: EC2 Docker host with EIP,
+  3 separated API Gateways (Frontend HTTP, Backend HTTP, WebSocket WSS),
+  Cognito User Pool, 4 DynamoDB tables with Streams, and 2 Serverless WebSocket Lambdas.
+
+Metadata:
+  AWSToolsMetrics:
+    AWSAgentToolkit: aws-cloudformation@3
+
+Parameters:
+  EnvironmentName:
+    Type: String
+    Default: prod
+    AllowedValues:
+      - dev
+      - qa
+      - prod
+    Description: Deployment environment suffix.
+  LabRoleArn:
+    Type: String
+    Description: Existing IAM Role ARN for Lambda execution (e.g. AWS Academy LabRole).
+  LabInstanceProfileName:
+    Type: String
+    Default: LabInstanceProfile
+    Description: Existing IAM Instance Profile name attached to EC2 for DynamoDB and SSM.
+  Ec2InstanceType:
+    Type: String
+    Default: t3.large
+    AllowedValues:
+      - t3.medium
+      - t3.large
+      - t3.xlarge
+    Description: EC2 instance size running Docker Compose HA (8 microservices, RabbitMQ, Kafka).
+  Ec2AmiId:
+    Type: AWS::EC2::Image::Id
+    Default: ami-02b715c472ce539fa
+    Description: AMI ID to launch EC2 (defaults to Pedidos360-ExamenFinal-v3.3.1 in us-east-1).
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+    Description: Target VPC ID for the EC2 Security Group.
+  SubnetId:
+    Type: AWS::EC2::Subnet::Id
+    Description: Public Subnet ID for the EC2 instance.
+  AllowedAdminCidr:
+    Type: String
+    Default: 0.0.0.0/0
+    Description: CIDR allowed to access management UIs (Kafka-UI 8090, RabbitMQ 15672-15673, SSH 22).
+  CognitoDomainPrefix:
+    Type: String
+    Default: pedidos360-cfn-prod
+    Description: Globally unique domain prefix for AWS Cognito Hosted UI.
+
+Resources:
+  # ============================================================================
+  # 1. NETWORKING & COMPUTE (EC2 + Security Group + Elastic IP)
+  # ============================================================================
+  Pedidos360SecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Exposes Nginx SPA (80), direct microservice ports (8081-8088) for Backend API GW, and admin UIs.
+        must: Keep 8081-8088 reachable by API Gateway HTTP API and avoid legacy Nginx 8080 proxy.
+    Properties:
+      GroupDescription: Pedidos360 EC2 Security Group - SPA, Microservices 8081-8088, Kafka-UI and RabbitMQ
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 0.0.0.0/0
+          Description: Nginx Angular SPA for Frontend API Gateway
+        - IpProtocol: tcp
+          FromPort: 8081
+          ToPort: 8088
+          CidrIp: 0.0.0.0/0
+          Description: Spring Boot microservices direct ports for Backend API Gateway
+        - IpProtocol: tcp
+          FromPort: 8090
+          ToPort: 8090
+          CidrIp: !Ref AllowedAdminCidr
+          Description: Kafka-UI cluster monitor
+        - IpProtocol: tcp
+          FromPort: 15672
+          ToPort: 15673
+          CidrIp: !Ref AllowedAdminCidr
+          Description: RabbitMQ HA management consoles
+        - IpProtocol: tcp
+          FromPort: 22
+          ToPort: 22
+          CidrIp: !Ref AllowedAdminCidr
+          Description: Optional SSH fallback (SSM Session Manager preferred)
+      Tags:
+        - Key: Name
+          Value: !Sub '${AWS::StackName}-sg'
+        - Key: Project
+          Value: Pedidos360
+
+  Pedidos360Ec2Instance:
+    Type: AWS::EC2::Instance
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Hosts Docker Compose HA stack (8 Spring Boot services, PostgreSQL, RabbitMQ 2-node, Kafka 3-node).
+        must: Attach LabInstanceProfile for SSM and DynamoDB access; enforce IMDSv2.
+    Properties:
+      ImageId: !Ref Ec2AmiId
+      InstanceType: !Ref Ec2InstanceType
+      IamInstanceProfile: !Ref LabInstanceProfileName
+      SubnetId: !Ref SubnetId
+      SecurityGroupIds:
+        - !Ref Pedidos360SecurityGroup
+      MetadataOptions:
+        HttpTokens: required
+        HttpEndpoint: enabled
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs:
+            VolumeSize: 30
+            VolumeType: gp3
+            Encrypted: true
+            DeleteOnTermination: true
+      Tags:
+        - Key: Name
+          Value: !Sub '${AWS::StackName}-ec2-${EnvironmentName}'
+        - Key: Project
+          Value: Pedidos360
+
+  Pedidos360ElasticIp:
+    Type: AWS::EC2::EIP
+    Properties:
+      Domain: vpc
+      InstanceId: !Ref Pedidos360Ec2Instance
+      Tags:
+        - Key: Name
+          Value: !Sub '${AWS::StackName}-eip'
+
+  # ============================================================================
+  # 2. AMAZON DYNAMODB (4 Tables + Streams on Interacciones & AlertasFraude)
+  # ============================================================================
+  InteraccionesTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Persists Kafka clickstream interactions and triggers real-time WebSocket push via Streams.
+        must: Keep StreamSpecification NEW_IMAGE enabled for Lambda ws-streams trigger.
+    Properties:
+      TableName: !Sub '${AWS::StackName}-Interacciones'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: clientId
+          AttributeType: S
+        - AttributeName: timestamp
+          AttributeType: N
+      KeySchema:
+        - AttributeName: clientId
+          KeyType: HASH
+        - AttributeName: timestamp
+          KeyType: RANGE
+      StreamSpecification:
+        StreamViewType: NEW_IMAGE
+      SSESpecification:
+        SSEEnabled: true
+
+  RecomendacionesTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: !Sub '${AWS::StackName}-Recomendaciones'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: clientId
+          AttributeType: S
+        - AttributeName: rankPosition
+          AttributeType: N
+      KeySchema:
+        - AttributeName: clientId
+          KeyType: HASH
+        - AttributeName: rankPosition
+          KeyType: RANGE
+      SSESpecification:
+        SSEEnabled: true
+
+  AlertasFraudeTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Persists antifraud alerts from Kafka and triggers real-time WebSocket push via Streams.
+        must: Keep StreamSpecification NEW_IMAGE enabled for Lambda ws-streams trigger.
+    Properties:
+      TableName: !Sub '${AWS::StackName}-AlertasFraude'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: clientId
+          AttributeType: S
+        - AttributeName: timestamp
+          AttributeType: N
+      KeySchema:
+        - AttributeName: clientId
+          KeyType: HASH
+        - AttributeName: timestamp
+          KeyType: RANGE
+      StreamSpecification:
+        StreamViewType: NEW_IMAGE
+      SSESpecification:
+        SSEEnabled: true
+
+  ConexionesWebSocketTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Stores active API Gateway WebSocket connectionIds for stateless Lambda fan-out.
+    Properties:
+      TableName: !Sub '${AWS::StackName}-ConexionesWebSocket'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: connectionId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: connectionId
+          KeyType: HASH
+      SSESpecification:
+        SSEEnabled: true
+
+  # ============================================================================
+  # 3. AWS COGNITO (Customer Identity Provider - OAuth2 PKCE)
+  # ============================================================================
+  CustomersUserPool:
+    Type: AWS::Cognito::UserPool
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      UserPoolName: !Sub '${AWS::StackName}-customers-${EnvironmentName}'
+      UsernameAttributes:
+        - email
+      AutoVerifiedAttributes:
+        - email
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 8
+          RequireLowercase: true
+          RequireUppercase: true
+          RequireNumbers: true
+          RequireSymbols: true
+
+  CustomersUserPoolDomain:
+    Type: AWS::Cognito::UserPoolDomain
+    Properties:
+      Domain: !Ref CognitoDomainPrefix
+      UserPoolId: !Ref CustomersUserPool
+
+  CustomersSpaClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      ClientName: Pedidos360-App-spa
+      UserPoolId: !Ref CustomersUserPool
+      GenerateSecret: false
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthFlows:
+        - code
+      AllowedOAuthScopes:
+        - openid
+        - profile
+        - email
+      SupportedIdentityProviders:
+        - COGNITO
+      CallbackURLs:
+        - http://localhost:4200/login
+        - !Sub '${FrontendHttpApi.ApiEndpoint}/login'
+      LogoutURLs:
+        - http://localhost:4200
+        - !GetAtt FrontendHttpApi.ApiEndpoint
+      ExplicitAuthFlows:
+        - ALLOW_USER_PASSWORD_AUTH
+        - ALLOW_REFRESH_TOKEN_AUTH
+        - ALLOW_USER_SRP_AUTH
+
+  # ============================================================================
+  # 4. API GATEWAY 1: FRONTEND HTTP API (SPA Nginx :80 ONLY - Zero /api proxy)
+  # ============================================================================
+  FrontendHttpApi:
+    Type: AWS::ApiGatewayV2::Api
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Dedicated HTTPS entry point for Angular SPA served by Nginx port 80 (Unit 1 pattern).
+        must: Remain strictly separated from BackendHttpApi with no /api proxy.
+    Properties:
+      Name: !Sub '${AWS::StackName}-frontend-api'
+      ProtocolType: HTTP
+
+  FrontendRootIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref FrontendHttpApi
+      IntegrationType: HTTP_PROXY
+      IntegrationMethod: GET
+      IntegrationUri: !Sub 'http://${Pedidos360ElasticIp}:80/'
+      PayloadFormatVersion: '1.0'
+
+  FrontendProxyIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref FrontendHttpApi
+      IntegrationType: HTTP_PROXY
+      IntegrationMethod: ANY
+      IntegrationUri: !Sub 'http://${Pedidos360ElasticIp}:80/{proxy}'
+      PayloadFormatVersion: '1.0'
+
+  FrontendRootRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref FrontendHttpApi
+      RouteKey: 'GET /'
+      Target: !Sub 'integrations/${FrontendRootIntegration}'
+
+  FrontendProxyRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref FrontendHttpApi
+      RouteKey: 'ANY /{proxy+}'
+      Target: !Sub 'integrations/${FrontendProxyIntegration}'
+
+  FrontendStage:
+    Type: AWS::ApiGatewayV2::Stage
+    Properties:
+      ApiId: !Ref FrontendHttpApi
+      StageName: '$default'
+      AutoDeploy: true
+
+  # ============================================================================
+  # 5. API GATEWAY 2: BACKEND HTTP API (Direct Microservices :8081-:8088 + CORS)
+  # ============================================================================
+  BackendHttpApi:
+    Type: AWS::ApiGatewayV2::Api
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Dedicated Backend HTTP API routing directly to EC2 ports 8081-8088 with native CORS.
+        must: Use explicit HTTP methods (GET/POST/PUT/DELETE) so OPTIONS preflight returns 204.
+    Properties:
+      Name: !Sub '${AWS::StackName}-backend-api'
+      ProtocolType: HTTP
+      CorsConfiguration:
+        AllowOrigins:
+          - '*'
+        AllowMethods:
+          - GET
+          - POST
+          - PUT
+          - DELETE
+          - OPTIONS
+        AllowHeaders:
+          - authorization
+          - content-type
+          - x-user-id
+          - x-requested-with
+        MaxAge: 86400
+
+  BackendStage:
+    Type: AWS::ApiGatewayV2::Stage
+    Properties:
+      ApiId: !Ref BackendHttpApi
+      StageName: '$default'
+      AutoDeploy: true
+
+  ProductosPublicIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref BackendHttpApi
+      IntegrationType: HTTP_PROXY
+      IntegrationMethod: GET
+      IntegrationUri: !Sub 'http://${Pedidos360ElasticIp}:8082/api/v1/productos'
+      PayloadFormatVersion: '1.0'
+
+  ProductosPublicRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref BackendHttpApi
+      RouteKey: 'GET /api/v1/productos'
+      Target: !Sub 'integrations/${ProductosPublicIntegration}'
+
+  AnalyticsMetricsIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref BackendHttpApi
+      IntegrationType: HTTP_PROXY
+      IntegrationMethod: GET
+      IntegrationUri: !Sub 'http://${Pedidos360ElasticIp}:8087/api/v1/analytics/metrics'
+      PayloadFormatVersion: '1.0'
+
+  AnalyticsMetricsRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref BackendHttpApi
+      RouteKey: 'GET /api/v1/analytics/metrics'
+      Target: !Sub 'integrations/${AnalyticsMetricsIntegration}'
+
+  AntifraudEstadosIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref BackendHttpApi
+      IntegrationType: HTTP_PROXY
+      IntegrationMethod: GET
+      IntegrationUri: !Sub 'http://${Pedidos360ElasticIp}:8086/api/v1/pagos/antifraude/estados'
+      PayloadFormatVersion: '1.0'
+
+  AntifraudEstadosRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref BackendHttpApi
+      RouteKey: 'GET /api/v1/pagos/antifraude/estados'
+      Target: !Sub 'integrations/${AntifraudEstadosIntegration}'
+
+  # ============================================================================
+  # 6. API GATEWAY 3: WEBSOCKET API (wss://) + 2 SERVERLESS LAMBDAS + STREAMS
+  # ============================================================================
+  WebSocketApi:
+    Type: AWS::ApiGatewayV2::Api
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Serverless WSS endpoint matching Unit 3 guide (DynamoDB Streams -> Lambda -> API GW WebSocket).
+    Properties:
+      Name: !Sub '${AWS::StackName}-websocket-api'
+      ProtocolType: WEBSOCKET
+      RouteSelectionExpression: '$request.body.action'
+
+  WsMensajeroFunction:
+    Type: AWS::Lambda::Function
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Handles WebSocket $connect, $disconnect, and $default snapshot requests using ConexionesWebSocket table.
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-ws-mensajero'
+      Runtime: python3.12
+      Handler: index.lambda_handler
+      Role: !Ref LabRoleArn
+      Timeout: 10
+      MemorySize: 256
+      Environment:
+        Variables:
+          CONNECTIONS_TABLE: !Ref ConexionesWebSocketTable
+          METRICS_URL: !Sub '${BackendHttpApi.ApiEndpoint}/api/v1/analytics/metrics'
+      Code:
+        ZipFile: |
+          import json, os, time, urllib.request, boto3
+          from botocore.exceptions import ClientError
+
+          table = boto3.resource("dynamodb").Table(os.environ["CONNECTIONS_TABLE"])
+          METRICS_URL = os.environ["METRICS_URL"]
+
+          def lambda_handler(event, context):
+              rc = event.get("requestContext", {})
+              route_key = rc.get("routeKey", "$default")
+              cid = rc.get("connectionId")
+              if not cid:
+                  return {"statusCode": 400, "body": "Missing connectionId"}
+              if route_key == "$connect":
+                  qp = event.get("queryStringParameters") or {}
+                  table.put_item(Item={"connectionId": cid, "clientId": qp.get("clientId", "web-client"), "connectedAt": int(time.time() * 1000)})
+                  return {"statusCode": 200, "body": "Connected"}
+              if route_key == "$disconnect":
+                  table.delete_item(Key={"connectionId": cid})
+                  return {"statusCode": 200, "body": "Disconnected"}
+              domain, stage = rc.get("domainName"), rc.get("stage")
+              if domain and stage:
+                  try:
+                      apigw = boto3.client("apigatewaymanagementapi", endpoint_url=f"https://{domain}/{stage}")
+                      with urllib.request.urlopen(urllib.request.Request(METRICS_URL, headers={"Accept": "application/json"}), timeout=3) as r:
+                          apigw.post_to_connection(ConnectionId=cid, Data=r.read())
+                  except ClientError as exc:
+                      if exc.response.get("Error", {}).get("Code") == "GoneException":
+                          table.delete_item(Key={"connectionId": cid})
+              return {"statusCode": 200, "body": "OK"}
+
+  WsMensajeroIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref WebSocketApi
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !Sub 'arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${WsMensajeroFunction.Arn}/invocations'
+
+  WsConnectRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref WebSocketApi
+      RouteKey: '$connect'
+      Target: !Sub 'integrations/${WsMensajeroIntegration}'
+
+  WsDisconnectRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref WebSocketApi
+      RouteKey: '$disconnect'
+      Target: !Sub 'integrations/${WsMensajeroIntegration}'
+
+  WsDefaultRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref WebSocketApi
+      RouteKey: '$default'
+      Target: !Sub 'integrations/${WsMensajeroIntegration}'
+
+  WsMensajeroInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref WsMensajeroFunction
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub 'arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${WebSocketApi}/*'
+
+  WebSocketStage:
+    Type: AWS::ApiGatewayV2::Stage
+    DependsOn:
+      - WsConnectRoute
+      - WsDisconnectRoute
+      - WsDefaultRoute
+    Properties:
+      ApiId: !Ref WebSocketApi
+      StageName: prod
+      AutoDeploy: true
+
+  WsStreamsFunction:
+    Type: AWS::Lambda::Function
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Consumes DynamoDB Streams from Interacciones and AlertasFraude and pushes live snapshots to all WSS clients.
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-ws-streams'
+      Runtime: python3.12
+      Handler: index.lambda_handler
+      Role: !Ref LabRoleArn
+      Timeout: 15
+      MemorySize: 256
+      Environment:
+        Variables:
+          CONNECTIONS_TABLE: !Ref ConexionesWebSocketTable
+          WS_CALLBACK_URL: !Sub 'https://${WebSocketApi}.execute-api.${AWS::Region}.amazonaws.com/prod'
+          METRICS_URL: !Sub '${BackendHttpApi.ApiEndpoint}/api/v1/analytics/metrics'
+      Code:
+        ZipFile: |
+          import os, urllib.request, boto3
+          from botocore.exceptions import ClientError
+
+          table = boto3.resource("dynamodb").Table(os.environ["CONNECTIONS_TABLE"])
+          apigw = boto3.client("apigatewaymanagementapi", endpoint_url=os.environ["WS_CALLBACK_URL"])
+          METRICS_URL = os.environ["METRICS_URL"]
+
+          def lambda_handler(event, context):
+              recs = [r for r in event.get("Records", []) if r.get("eventName") in ("INSERT", "MODIFY")]
+              if not recs:
+                  return {"statusCode": 200, "broadcasted": 0}
+              cids = [i["connectionId"] for i in table.scan(ProjectionExpression="connectionId").get("Items", [])]
+              if not cids:
+                  return {"statusCode": 200, "broadcasted": 0}
+              with urllib.request.urlopen(urllib.request.Request(METRICS_URL, headers={"Accept": "application/json"}), timeout=3) as r:
+                  payload = r.read()
+              sent = 0
+              for cid in cids:
+                  try:
+                      apigw.post_to_connection(ConnectionId=cid, Data=payload)
+                      sent += 1
+                  except ClientError as exc:
+                      if exc.response.get("Error", {}).get("Code") == "GoneException":
+                          table.delete_item(Key={"connectionId": cid})
+              return {"statusCode": 200, "broadcasted": sent}
+
+  InteraccionesStreamMapping:
+    Type: AWS::Lambda::EventSourceMapping
+    Properties:
+      EventSourceArn: !GetAtt InteraccionesTable.StreamArn
+      FunctionName: !GetAtt WsStreamsFunction.Arn
+      StartingPosition: LATEST
+      BatchSize: 10
+
+  AlertasFraudeStreamMapping:
+    Type: AWS::Lambda::EventSourceMapping
+    Properties:
+      EventSourceArn: !GetAtt AlertasFraudeTable.StreamArn
+      FunctionName: !GetAtt WsStreamsFunction.Arn
+      StartingPosition: LATEST
+      BatchSize: 10
+
+Outputs:
+  FrontendHttpsUrl:
+    Description: Public HTTPS URL for Frontend API Gateway (Nginx SPA port 80).
+    Value: !GetAtt FrontendHttpApi.ApiEndpoint
+  BackendHttpsUrl:
+    Description: Public HTTPS URL for Backend API Gateway (Direct microservices 8081-8088).
+    Value: !GetAtt BackendHttpApi.ApiEndpoint
+  WebSocketWssUrl:
+    Description: Secure WSS URL for AWS API Gateway WebSocket (DynamoDB Streams + Lambda).
+    Value: !Sub 'wss://${WebSocketApi}.execute-api.${AWS::Region}.amazonaws.com/prod'
+  Ec2ElasticIp:
+    Description: Static Elastic IP attached to EC2 Docker host.
+    Value: !Ref Pedidos360ElasticIp
+  KafkaUiUrl:
+    Description: Kafka-UI cluster dashboard URL.
+    Value: !Sub 'http://${Pedidos360ElasticIp}:8090'
+  RabbitMqUiUrl:
+    Description: RabbitMQ Management UI URL (node 1).
+    Value: !Sub 'http://${Pedidos360ElasticIp}:15672'
+  CognitoUserPoolId:
+    Description: AWS Cognito User Pool ID for customer authentication.
+    Value: !Ref CustomersUserPool

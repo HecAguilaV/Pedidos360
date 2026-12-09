@@ -1,0 +1,40 @@
+# Separate source repositories (maintained independently as polyrepos)
+pedidos360-backend/
+pedidos360-frontend/
+
+# Private keys & certificates (never versioned)
+*.pem
+*.key
+Pedidos360.pem
+
+# Environment files & local secrets
+*.env
+.env
+.env.local
+.env.*
+!.env.example
+
+# Terraform state & local variable overrides
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!terraform.tfvars.example
+*.tfplan
+crash.log
+
+# Local academic drafts / binary docs kept local only
+docs/BlockNotas.md
+BlockNotas.md
+docs/*.docx
+docs/*.pdf
+
+# OS, IDE & agent artifacts
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.idea/
+.vscode/
+.engram/
+node_modules/

@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+exec > >(tee -a /var/log/pedidos360-bootstrap.log) 2>&1
+echo "[$(date -u +"%Y-%m-%dT%H:%M:%SZ")] Iniciando bootstrap de Pedidos360..."
+
+# 1. Extender partición raíz y habilitar Swap 4 GB
+growpart /dev/nvme0n1 1 || growpart /dev/xvda 1 || true
+xfs_growfs -d / || resize2fs /dev/nvme0n1p1 || resize2fs /dev/xvda1 || true
+
+if [ ! -f /swapfile ]; then
+  fallocate -l 4G /swapfile
+  chmod 600 /swapfile
+  mkswap /swapfile
+  swapon /swapfile
+  echo '/swapfile none swap sw 0 0' >> /etc/fstab
+fi
+
+# 2. Instalar Docker, Git y Compose v2
+dnf update -y
+dnf install -y docker git
+systemctl enable --now docker
+usermod -aG docker ec2-user
+
+mkdir -p /usr/local/lib/docker/cli-plugins
+curl -SL https://github.com/docker/compose/releases/latest/download/docker-compose-linux-x86_64 \
+  -o /usr/local/lib/docker/cli-plugins/docker-compose
+chmod +x /usr/local/lib/docker/cli-plugins/docker-compose
+
+# 3. Clonar repositorios en /home/ec2-user
+cd /home/ec2-user
+if [ ! -d pedidos360-backend ]; then
+  git clone -b "${git_ref}" "${backend_repo_url}" pedidos360-backend
+fi
+if [ ! -d pedidos360-frontend ]; then
+  git clone -b "${git_ref}" "${frontend_repo_url}" pedidos360-frontend
+fi
+chown -R ec2-user:ec2-user /home/ec2-user/pedidos360-backend /home/ec2-user/pedidos360-frontend
+
+# 4. Generar .env de forma no interactiva usando configure-lab.sh
+cd /home/ec2-user/pedidos360-backend
+chmod +x configure-lab.sh
+
+export NON_INTERACTIVE=1
+export SPRING_PROFILES_ACTIVE="prod"
+export PUBLIC_ORIGIN="${public_origin}"
+export EC2_PUBLIC_IP="${ec2_public_ip}"
+export DB_HOST="postgres"
+export DB_PORT="5432"
+export DB_NAME="pedidos360"
+export DB_USERNAME="postgres"
+export DB_PASSWORD='${db_password}'
+export AWS_REGION="${aws_region}"
+export DYNAMODB_ENDPOINT=""
+export COGNITO_REGION="${aws_region}"
+export COGNITO_USER_POOL_ID="${cognito_user_pool_id}"
+export COGNITO_CLIENT_ID="${cognito_client_id}"
+export COGNITO_DOMAIN="${cognito_domain}"
+export MAIL_USERNAME="${mail_username}"
+export MAIL_PASSWORD='${mail_password}'
+export RABBITMQ_USER="${rabbitmq_user}"
+export RABBITMQ_PASS='${rabbitmq_pass}'
+export ENTRA_TENANT_ID="${entra_tenant_id}"
+export ENTRA_CLIENT_ID="${entra_client_id}"
+export WEBPAY_COMMERCE_CODE="${webpay_commerce_code}"
+
+./configure-lab.sh
+chown ec2-user:ec2-user .env
+
+# 5. Levantar stack completo en modo HA (sin dynamodb-local)
+docker compose -f docker-compose.yml -f docker-compose.ha.yml up -d --build \
+  postgres rabbitmq rabbitmq-2 zookeeper zookeeper-2 zookeeper-3 \
+  kafka kafka-2 kafka-3 kafka-ui \
+  pedidos-service productos-service carrito-service notifications-service \
+  envios-service pagos-service analytics-recommendations-service cupones-service frontend
+
+echo "[$(date -u +"%Y-%m-%dT%H:%M:%SZ")] Bootstrap finalizado."
